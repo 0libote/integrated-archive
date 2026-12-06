@@ -32,6 +32,6 @@
     "monkey-around": "3.0.0"
   },
   "overrides": {
-    "obsidian": "1.14.4"
+    "obsidian": "1.16.0"
   }
 }

@@ -5,7 +5,7 @@ export type DeleteChoice = "archive" | "delete" | "cancel";
 
 export interface DeletionManager<File> {
   promptForDeletion(file: File): Promise<boolean>;
-  trashFile(file: File): Promise<void>;
+  trashFile(file: File): Promise<void | boolean>;
 }
 
 export interface DeletionInterceptorOptions<AbstractFile, File extends AbstractFile> {
@@ -93,7 +93,7 @@ export function installDeletionInterceptor<AbstractFile extends object, File ext
     trashFile: (next) => async function (
       this: DeletionManager<AbstractFile>,
       file: AbstractFile,
-    ): Promise<void> {
+    ): Promise<void | boolean> {
       const action = options.getAction();
       if (explicitDeletes.has(file)) return next.call(this, file);
       if (options.isFile(file) && findPending(file)) {
