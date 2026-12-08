@@ -33,12 +33,13 @@ export function installDeletionInterceptor<AbstractFile extends object, File ext
   const archiveOnce = (file: File): Promise<boolean> => {
     const pending = findPending(file);
     if (pending) return pending;
+    const path = pathOf(file);
     const operation = Promise.resolve().then(() => options.archive(file));
     archives.set(file, operation);
-    archivesByPath.set(pathOf(file), operation);
+    archivesByPath.set(path, operation);
     const cleanup = (): void => {
       if (archives.get(file) === operation) archives.delete(file);
-      if (archivesByPath.get(pathOf(file)) === operation) archivesByPath.delete(pathOf(file));
+      if (archivesByPath.get(path) === operation) archivesByPath.delete(path);
     };
     void operation.then(cleanup, cleanup);
     return operation;

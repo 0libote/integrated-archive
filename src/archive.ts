@@ -144,6 +144,14 @@ export class ArchiveManager<File extends ArchiveFile> {
     return this.enqueue(() => this.reconcileRenameNow(oldPath, newPath));
   }
 
+  reconcileDelete(path: string): Promise<void> {
+    return this.enqueue(async () => {
+      const history = this.getHistory();
+      const kept = history.filter((record) => !isPathInFolder(record.archivedPath, path));
+      if (kept.length !== history.length) await this.host.saveArchiveHistory(kept);
+    });
+  }
+
   undoLastArchive(): Promise<RestoreResult> {
     return this.enqueue(async () => {
       const history = this.getHistory();
@@ -433,6 +441,9 @@ export class ArchiveManager<File extends ArchiveFile> {
     const parent = parentFolder(originalPath);
     await this.ensureFolder(parent);
     const destination = this.uniquePath(originalPath);
+    if (this.isExcludedPath(destination)) {
+      throw new Error(`Cannot restore ${file.name}: ${destination} is in a protected location.`);
+    }
     await this.host.renameFile(file, destination);
 
     const metadataError = await this.revertMetadata(file, record, inferredProperty);

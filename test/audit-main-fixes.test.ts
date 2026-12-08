@@ -302,22 +302,24 @@ test("folder batch skips files from outside the vault", async () => {
   expect(external.path).toBe("Projects/outside.md");
 });
 
-test("shared attachment claimed by two notes in one batch stays ungrouped", async () => {
+test("shared attachment claimed by three notes in one batch stays ungrouped", async () => {
   const fixture = makeApp();
   fixture.app.loadedData = { archiveAttachments: true, includeSharedAttachments: true };
   const first = new MockFile("first.md");
   const second = new MockFile("second.md");
+  const third = new MockFile("third.md");
   const image = new MockFile("image.png");
-  for (const file of [first, second, image]) fixture.entries.set(file.path, file);
+  for (const file of [first, second, third, image]) fixture.entries.set(file.path, file);
   fixture.app.metadataCache.resolvedLinks = {
     [first.path]: { [image.path]: 1 },
     [second.path]: { [image.path]: 1 },
+    [third.path]: { [image.path]: 1 },
   };
   plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
   await plugin.onload();
   const expanded = await (plugin as unknown as {
     expandWithAttachments(files: MockFile[]): Promise<{ groups: Map<string, string>; items: MockFile[] }>;
-  }).expandWithAttachments([first, second]);
+  }).expandWithAttachments([first, second, third]);
   expect(expanded.items.map((file) => file.path)).toContain(image.path);
   expect(expanded.groups.get(image.path)).toBe(undefined);
   expect(expanded.groups.get(first.path)).toBeTruthy();
@@ -369,4 +371,44 @@ test("single note with many attachments asks for confirmation", async () => {
   clickButton("Cancel");
   expect(await pending).toBe(false);
   expect(note.path).toBe("note.md");
+});
+test("undo skips a replacement file at a deleted archive path", async () => {
+  const fixture = makeApp();
+  const original = new MockFile("Projects/note.md");
+  fixture.entries.set(original.path, original);
+  plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
+  await plugin.onload();
+  expect(await plugin.archive(original as never)).toBe(true);
+
+  fixture.entries.delete(original.path);
+  fixture.events.get("vault:delete")?.(original);
+  const replacement = new MockFile(original.path);
+  fixture.entries.set(replacement.path, replacement);
+  await (plugin as unknown as { undoLastArchive(): Promise<void> }).undoLastArchive();
+
+  expect(replacement.path).toBe(original.path);
+  expect(plugin.settings.archiveHistory).toEqual([]);
+});
+
+test("stale archive skips files opened or edited during confirmation", async () => {
+  const fixture = makeApp();
+  const opened = new MockFile("opened.md");
+  const edited = new MockFile("edited.md");
+  const stale = new MockFile("stale.md");
+  for (const file of [opened, edited, stale]) fixture.entries.set(file.path, file);
+  plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
+  await plugin.onload();
+  plugin.settings.staleArchiving = true;
+
+  const pending = (plugin as unknown as { archiveStaleFiles(): Promise<void> }).archiveStaleFiles();
+  await Promise.resolve();
+  expect(modalButtons.some((button) => button.text === "Continue")).toBe(true);
+  fixture.setActive(opened);
+  edited.stat.mtime = Date.now();
+  clickButton("Continue");
+  await pending;
+
+  expect(opened.path).toBe("opened.md");
+  expect(edited.path).toBe("edited.md");
+  expect(stale.path).toBe("Archive/stale.md");
 });

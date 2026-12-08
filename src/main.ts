@@ -352,6 +352,10 @@ export default class IntegratedArchivePlugin extends Plugin {
       void this.archiveManager.reconcileRename(oldPath, file.path)
         .catch((error) => console.error("Integrated Archive rename:", error));
     }));
+    this.registerEvent(this.app.vault.on("delete", (file) => {
+      void this.archiveManager.reconcileDelete(file.path)
+        .catch((error) => console.error("Integrated Archive delete:", error));
+    }));
 
     this.register(installDeletionInterceptor<TAbstractFile, TFile>(this.app.fileManager, {
       archive: (file) => this.archiveWhenReady(file),
@@ -437,7 +441,13 @@ export default class IntegratedArchivePlugin extends Plugin {
       `These files have not been modified in over ${this.settings.staleDays} days:\n${preview}${remainder}\n\nContinue?`,
     ).choose();
     if (!confirmed) return;
-    await this.archiveMany(candidates);
+    const staleCandidates = new Set(candidates);
+    const stillEligible = (file: TFile): boolean =>
+      this.settings.staleArchiving
+      && file !== this.app.workspace.getActiveFile()
+      && this.app.vault.getAbstractFileByPath(file.path) === file
+      && (!staleCandidates.has(file) || this.archiveManager.collectStaleFiles([file]).length > 0);
+    await this.archiveMany(candidates, stillEligible);
   }
 
   async restoreTo(file: TFile): Promise<boolean> {
@@ -503,8 +513,8 @@ export default class IntegratedArchivePlugin extends Plugin {
     }
   }
 
-  private async archiveMany(files: TFile[]): Promise<void> {
-    const eligible = files.filter((file) => this.isVaultFile(file));
+  private async archiveMany(files: TFile[], stillEligible?: (file: TFile) => boolean): Promise<void> {
+    const eligible = files.filter((file) => this.isVaultFile(file) && (stillEligible?.(file) ?? true));
     if (!eligible.length) return;
     const expanded = await this.expandWithAttachments(eligible);
     if (needsBulkConfirm(expanded.items.length)) {
@@ -517,11 +527,14 @@ export default class IntegratedArchivePlugin extends Plugin {
       ).choose();
       if (!confirmed) return;
     }
-    const result = await runBatch(expanded.items, (file) =>
-      this.archiveManager.archive(file, { groupId: expanded.groups.get(file.path) }));
+    const result = await runBatch(expanded.items, async (file) => {
+      if (stillEligible && !stillEligible(file)) return;
+      return this.archiveManager.archive(file, { groupId: expanded.groups.get(file.path) });
+    });
     for (const failure of result.failed) console.error(`Integrated Archive ${failure.item.path}:`, failure.error);
-    const warnings = result.succeeded.filter(({ result: item }) => item.metadataError || item.historyError).length;
-    let message = this.batchNotice("Archived", result.succeeded.length, result.failed.length, warnings);
+    const archived = result.succeeded.flatMap(({ result: item }) => item ? [item] : []);
+    const warnings = archived.filter((item) => item.metadataError || item.historyError).length;
+    let message = this.batchNotice("Archived", archived.length, result.failed.length, warnings);
     if (expanded.sharedSkipped > 0) {
       message += ` ${expanded.sharedSkipped} ${expanded.sharedSkipped === 1 ? "attachment" : "attachments"} left in place (shared or link index not ready).`;
     }
@@ -537,6 +550,7 @@ export default class IntegratedArchivePlugin extends Plugin {
   private async expandWithAttachments(files: TFile[]): Promise<{ groups: Map<string, string>; items: TFile[]; sharedSkipped: number }> {
     const items = [...files];
     const groups = new Map<string, string>();
+    const multiplyClaimed = new Set<string>();
     const seen = new Set(files.map((file) => file.path));
     const sharedSkipped = new Set<string>();
     const incomingCache = new Map<string, string[]>();
@@ -552,14 +566,13 @@ export default class IntegratedArchivePlugin extends Plugin {
       const groupId = this.archiveManager.makeGroupId(file.path);
       groups.set(file.path, groupId);
       for (const attachment of plan.attachments) {
+        if (multiplyClaimed.has(attachment.path)) continue;
         const existing = groups.get(attachment.path);
         if (existing && existing !== groupId) {
           // Claimed by two different notes in this batch: leave it ungrouped
           // so no single note implies ownership of a shared file.
           groups.delete(attachment.path);
-          if (seen.has(attachment.path)) continue;
-          seen.add(attachment.path);
-          items.push(attachment);
+          multiplyClaimed.add(attachment.path);
           continue;
         }
         if (!existing) groups.set(attachment.path, groupId);
