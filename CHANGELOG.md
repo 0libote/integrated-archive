@@ -2,6 +2,14 @@
 
 All notable changes to Integrated Archive are documented here.
 
+## 0.7.1 — 2026-12-08
+
+### Fixed
+
+- Recheck stale files before moving them so files that become active, are edited, or disappear during confirmation are skipped.
+- Clear archive history when archived files or folders are deleted, and recheck the final restore path for protected locations.
+- Keep attachments shared by multiple notes ungrouped in batch archives and clear pending delete requests after a file moves.
+
 ## 0.7.0 — 2026-11-23
 
 ### Added
