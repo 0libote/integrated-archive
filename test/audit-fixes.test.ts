@@ -214,3 +214,14 @@ test("folder root can never count as inside a folder", () => {
   expect(isPathInFolder("Archive/note.md", "")).toBe(false);
   expect(isPathInFolder("Archive/note.md", ".")).toBe(false);
 });
+
+test("restore rejects a protected collision suffix", async () => {
+  const fixture = makeFixture({ excludedPaths: "Projects/note (1).md" });
+  const file = registerFile(fixture, "Projects/note.md");
+  await fixture.manager.archive(file);
+  const archivedPath = file.path;
+  registerFile(fixture, "Projects/note.md");
+
+  await expect(fixture.manager.restore(file)).rejects.toThrow(/protected/);
+  expect(file.path).toBe(archivedPath);
+});

@@ -106,3 +106,21 @@ test("explicit delete choice with distinct instances trashes once", async () => 
   expect(fixture.calls.filter((call) => call === "trash:two.md").length).toBe(1);
   uninstall();
 });
+
+test("archives a new file at a previously archived source path", async () => {
+  const fixture = makeFixture();
+  fixture.setAction("archive");
+  fixture.options.archive = async (file) => {
+    fixture.calls.push(`archive:${file.path}`);
+    Object.assign(file, { path: "Archive/same.md" });
+    return true;
+  };
+  const uninstall = installDeletionInterceptor(fixture.manager, fixture.options);
+  try {
+    await fixture.manager.trashFile(new File("same.md"));
+    await fixture.manager.trashFile(new File("same.md"));
+    expect(fixture.calls).toEqual(["archive:same.md", "archive:same.md"]);
+  } finally {
+    uninstall();
+  }
+});
