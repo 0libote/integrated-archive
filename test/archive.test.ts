@@ -52,20 +52,12 @@ function makeFixture(overrides: Partial<ArchiveSettings> = {}) {
     getFile(path) {
       return files.get(path) ?? null;
     },
-    getFolderChildren(path) {
-      if (entries.get(path) !== "folder") return null;
+    isFolderEmpty(path) {
+      if (entries.get(path) !== "folder") return false;
       const prefix = `${path}/`;
-      const children = new Set<string>();
-      const consider = (key: string): void => {
-        if (!key.startsWith(prefix)) return;
-        const rest = key.slice(prefix.length);
-        if (!rest) return;
-        const slash = rest.indexOf("/");
-        children.add(slash < 0 ? key : `${path}/${rest.slice(0, slash)}`);
-      };
-      for (const key of entries.keys()) consider(key);
-      for (const key of files.keys()) consider(key);
-      return [...children];
+      for (const key of entries.keys()) if (key.startsWith(prefix)) return false;
+      for (const key of files.keys()) if (key.startsWith(prefix)) return false;
+      return true;
     },
     async getFrontmatter(file) {
       return file.frontmatter;

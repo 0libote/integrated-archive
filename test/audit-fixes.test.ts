@@ -44,10 +44,7 @@ function makeFixture(overrides: Partial<ArchiveSettings> = {}) {
     getArchiveHistory: () => history,
     getEntryKind: (path) => entries.get(path) ?? null,
     getFile: (path) => files.get(path) ?? null,
-    getFolderChildren: (path) => {
-      if (entries.get(path) !== "folder") return null;
-      return [];
-    },
+    isFolderEmpty: (path) => entries.get(path) === "folder",
     async getFrontmatter(file) {
       return file.frontmatter;
     },
