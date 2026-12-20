@@ -2,6 +2,14 @@
 
 All notable changes to Integrated Archive are documented here.
 
+## 0.7.2 — 2026-12-20
+
+### Changed
+
+- Speed up stale-file scans, large file selections, folder menu actions, and the “Restore to…” folder picker.
+- Check for shared attachments in one vault scan per archive plan, including when archiving several notes together.
+- Check whether a folder is empty without copying the paths of all remaining files.
+
 ## 0.7.1 — 2026-12-08
 
 ### Fixed
