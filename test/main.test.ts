@@ -425,6 +425,40 @@ test("adds the correct single-file and multi-file menu actions", async () => {
   expect(multiTitles).toEqual(["Archive 1 file", "Restore 1 file"]);
 });
 
+test("multi-file actions preserve selection order and refresh archive membership on each menu", async () => {
+  const fixture = makeApp();
+  plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
+  await plugin.onload();
+  plugin.settings.excludedPaths = "Private";
+  plugin.settings.folderDestinations = "Work => Old";
+  plugin.settings.archiveHistory = [{ archivedAt: 1, archivedPath: "Private/history.md", originalPath: "history.md" }];
+  const selection = [
+    new MockFile("z.md"), new MockFile("Private/history.md"), new MockExternalFile("Old/external.md"),
+    new MockFolder("Work", "Work"), new MockFile("Old/b.md"), new MockFile("Private/skip.md"), new MockFile("a.md"),
+  ];
+  const actions = { archiveMany: mock(async (_files: MockFile[]) => {}), restoreMany: mock(async (_files: MockFile[]) => {}) };
+  Object.assign(plugin, actions);
+  const open = () => {
+    const titles: string[] = [];
+    const menu = { addItem(callback: (item: MenuItem) => void) {
+      const item = new MenuItem(titles);
+      callback(item);
+      item.click?.();
+    } };
+    fixture.events.get("workspace:files-menu")?.(menu, selection);
+    return titles;
+  };
+  expect(open()).toEqual(["Archive 2 files", "Restore 2 files"]);
+  expect(actions.archiveMany).toHaveBeenCalledWith([selection[0], selection[6]]);
+  expect(actions.restoreMany).toHaveBeenCalledWith([selection[1], selection[4]]);
+
+  plugin.settings.folderDestinations = "";
+  plugin.settings.archiveHistory = [];
+  expect(open()).toEqual(["Archive 3 files"]);
+  expect(actions.archiveMany).toHaveBeenLastCalledWith([selection[0], selection[4], selection[6]]);
+  expect(actions.restoreMany).toHaveBeenCalledTimes(1);
+});
+
 test("offers to archive every file in a folder, including nested files", async () => {
   const fixture = makeApp();
   const folder = new MockFolder("Projects", "Projects");
@@ -675,7 +709,8 @@ async function archiveSoloInProjectFolder(loadedData: unknown) {
 
 class MenuItem {
   constructor(private readonly titles: string[]) {}
-  onClick() { return this; }
+  click?: () => void;
+  onClick(callback: () => void) { this.click = callback; return this; }
   setIcon() { return this; }
   setSection() { return this; }
   setTitle(title: string) {

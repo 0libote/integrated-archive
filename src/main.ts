@@ -329,8 +329,14 @@ export default class IntegratedArchivePlugin extends Plugin {
 
     this.registerEvent(this.app.workspace.on("files-menu", (menu, files) => {
       if (!this.settings.showArchiveMenu) return;
-      const activeFiles = files.filter((file): file is TFile => this.isVaultFile(file) && !this.isArchived(file) && !this.archiveManager.isExcludedPath(file.path));
-      const archivedFiles = files.filter((file): file is TFile => this.isVaultFile(file) && this.isArchived(file));
+      const activeFiles: TFile[] = [];
+      const archivedFiles: TFile[] = [];
+      const isArchived = this.archiveManager.createArchiveLookup();
+      for (const file of files) {
+        if (!this.isVaultFile(file)) continue;
+        if (isArchived(file.path)) archivedFiles.push(file);
+        else if (!this.archiveManager.isExcludedPath(file.path)) activeFiles.push(file);
+      }
       if (activeFiles.length) {
         menu.addItem((item) => item
           .setTitle(`Archive ${activeFiles.length} ${activeFiles.length === 1 ? "file" : "files"}`)
@@ -472,11 +478,12 @@ export default class IntegratedArchivePlugin extends Plugin {
     const vault = this.app.vault as unknown as { getAllLoadedFiles?: () => TAbstractFile[] };
     const loaded = typeof vault.getAllLoadedFiles === "function" ? vault.getAllLoadedFiles() : [];
     const folders = new Set<string>();
+    const isArchived = this.archiveManager.createArchiveLookup();
     for (const entry of loaded) {
       if (!(entry instanceof TFolder)) continue;
       if (!entry.path) continue;
       if (this.archiveManager.isExcludedPath(entry.path)) continue;
-      if (this.archiveManager.isArchivedPath(entry.path)) continue;
+      if (isArchived(entry.path)) continue;
       folders.add(entry.path);
     }
     return [...folders].sort();
@@ -735,13 +742,14 @@ export default class IntegratedArchivePlugin extends Plugin {
   }
 
   private hasArchivableFiles(folder: TFolder): boolean {
+    const isArchived = this.archiveManager.createArchiveLookup();
     const stack: TFolder[] = [folder];
     while (stack.length) {
       const current = stack.pop()!;
       for (const child of current.children) {
         if (child instanceof TFolder) {
-          if (!this.archiveManager.isArchivedPath(child.path)) stack.push(child);
-        } else if (this.isVaultFile(child) && !this.isArchived(child)
+          if (!isArchived(child.path)) stack.push(child);
+        } else if (this.isVaultFile(child) && !isArchived(child.path)
           && !this.archiveManager.isExcludedPath(child.path)) {
           return true;
         }
@@ -752,13 +760,14 @@ export default class IntegratedArchivePlugin extends Plugin {
 
   private collectArchivableFiles(folder: TFolder): TFile[] {
     const files: TFile[] = [];
+    const isArchived = this.archiveManager.createArchiveLookup();
     const walk = (current: TFolder): void => {
       for (const child of current.children) {
         if (child instanceof TFolder) {
           // Mirror hasArchivableFiles: never descend into archived subtrees.
-          if (!this.archiveManager.isArchivedPath(child.path)) walk(child);
+          if (!isArchived(child.path)) walk(child);
         } else if (this.isVaultFile(child)) {
-          if (!this.isArchived(child) && !this.archiveManager.isExcludedPath(child.path)) files.push(child);
+          if (!isArchived(child.path) && !this.archiveManager.isExcludedPath(child.path)) files.push(child);
         }
       }
     };
