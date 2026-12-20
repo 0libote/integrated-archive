@@ -2,6 +2,14 @@
 
 All notable changes to Integrated Archive are documented here.
 
+## 0.7.3 — 2026-12-20
+
+### Fixed
+
+- Limit stale-file scans to the folders selected in “Only these folders” and their subfolders.
+- List only folders when opening the “Restore to…” picker.
+- Update development dependencies to resolve security advisories in cross-spawn, minimatch, and semver.
+
 ## 0.7.2 — 2026-12-20
 
 ### Changed
