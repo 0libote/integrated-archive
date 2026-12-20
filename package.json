@@ -32,6 +32,7 @@
     "monkey-around": "3.0.0"
   },
   "overrides": {
+    "eslint-plugin-n": "17.24.0",
     "obsidian": "1.16.0"
   }
 }

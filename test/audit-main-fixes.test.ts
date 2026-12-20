@@ -174,6 +174,7 @@ interface TestApp {
   vault: {
     createFolder(path: string): Promise<void>;
     getAbstractFileByPath(path: string): MockAbstractFile | null;
+    getFiles(): MockFile[];
     getMarkdownFiles(): MockFile[];
     on(name: string, callback: EventCallback): { cleanup: Cleanup };
   };
@@ -217,6 +218,7 @@ function makeApp() {
         entries.set(path, new MockAbstractFile(path, path));
       },
       getAbstractFileByPath: (path) => entries.get(path) ?? null,
+      getFiles: () => [...entries.values()].filter((entry): entry is MockFile => entry instanceof MockFile),
       getMarkdownFiles: () => [...entries.values()].filter((entry): entry is MockFile => entry instanceof MockFile && entry.extension === "md"),
       on(name, callback) {
         events.set(`vault:${name}`, callback);

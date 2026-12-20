@@ -205,6 +205,8 @@ interface TestApp {
   vault: {
     createFolder(path: string): Promise<void>;
     getAbstractFileByPath(path: string): MockAbstractFile | null;
+    getAllFolders(): MockFolder[];
+    getFiles(): MockFile[];
     getMarkdownFiles(): MockFile[];
     on(name: string, callback: EventCallback): { cleanup: Cleanup };
   };
@@ -264,6 +266,8 @@ function makeApp() {
         entries.set(path, new MockAbstractFile(path, path.slice(path.lastIndexOf("/") + 1)));
       },
       getAbstractFileByPath: (path) => entries.get(path) ?? null,
+      getAllFolders: () => [...entries.values()].filter((entry): entry is MockFolder => entry instanceof MockFolder),
+      getFiles: () => [...entries.values()].filter((entry): entry is MockFile => entry instanceof MockFile),
       getMarkdownFiles: () => [...entries.values()].filter((entry): entry is MockFile => entry instanceof MockFile && entry.extension === "md"),
       on(name, callback) {
         events.set(`vault:${name}`, callback);
@@ -975,6 +979,28 @@ test("archives stale files after confirmation", async () => {
   expect(old.path).toBe("Archive/old.md");
   expect(plugin.settings.archiveHistory.map((record) => record.archivedPath)).toEqual(["Archive/old.md"]);
   expect(notices.some((notice) => notice.startsWith("Archived 1 file"))).toBe(true);
+});
+
+test("scoped stale scans visit only selected folders and deduplicate nested files", async () => {
+  const fixture = makeApp();
+  const parent = new MockFolder("Projects", "Projects");
+  const nested = new MockFolder("Projects/Old", "Old");
+  const file = new MockFile("Projects/Old/report.pdf");
+  parent.children = [nested];
+  nested.children = [file];
+  for (const entry of [parent, nested, file]) fixture.entries.set(entry.path, entry);
+  fixture.app.vault.getFiles = () => { throw new Error("Unexpected vault scan"); };
+  plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
+  await plugin.onload();
+  plugin.settings.staleArchiving = true;
+  plugin.settings.staleFolders = "Projects\nProjects/Old\nMissing";
+
+  const pending = (plugin as unknown as { archiveStaleFiles(): Promise<void> }).archiveStaleFiles();
+  await Promise.resolve();
+  clickModalButton("Continue");
+  await pending;
+  expect(file.path).toBe("Archive/report.pdf");
+  expect(plugin.settings.archiveHistory).toHaveLength(1);
 });
 
 test("reports when nothing is stale", async () => {

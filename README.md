@@ -47,6 +47,12 @@ Archive history keeps the newest 200 records; older restores are evicted first.
 
 The plugin works locally inside your vault. It has no network access, accounts, telemetry, or external services.
 
+## Vault access
+
+**Restore to…** lists vault folders for the destination picker. **Archive stale files** lists all vault files only when no folders are selected. With **Only these folders** set, it searches inside those folders, including subfolders.
+
+When checking whether an attachment is shared, the plugin lists Markdown notes and checks Obsidian’s local link and embed caches. This protects attachments referenced by notes outside the selected folders, even when the resolved link index is out of date.
+
 ## Install
 
 Integrated Archive requires Obsidian 1.13 or later.

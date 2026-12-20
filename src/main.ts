@@ -19,6 +19,7 @@ import { runBatch } from "./batch";
 import { installDeletionInterceptor, type DeleteChoice } from "./delete";
 import {
   DEFAULT_DATA,
+  parsePathList,
   sanitizeData,
   type ArchiveData,
   type ArchiveSettings,
@@ -419,20 +420,31 @@ export default class IntegratedArchivePlugin extends Plugin {
     }
   }
 
+  private staleScanFiles(): TFile[] {
+    const scope = parsePathList(this.settings.staleFolders);
+    if (!scope.length) return this.app.vault.getFiles().filter((file) => this.isVaultFile(file));
+
+    const files = new Set<TFile>();
+    for (const path of scope) {
+      const entry = this.app.vault.getAbstractFileByPath(path);
+      if (entry instanceof TFolder) {
+        for (const file of this.collectArchivableFiles(entry)) files.add(file);
+      } else if (entry && this.isVaultFile(entry)) {
+        files.add(entry);
+      }
+    }
+    return [...files];
+  }
+
   private async archiveStaleFiles(): Promise<void> {
     await this.waitForLayoutReady();
     // The toggle can be switched off while a scheduled run is pending: that
     // only disarms future scans, and nothing archives without a confirmation.
     if (!this.settings.staleArchiving) return;
-    const vault = this.app.vault as unknown as { getAllLoadedFiles?: () => TAbstractFile[]; getMarkdownFiles: () => TFile[] };
-    const loaded = typeof vault.getAllLoadedFiles === "function" ? vault.getAllLoadedFiles() : vault.getMarkdownFiles();
     const active = this.app.workspace.getActiveFile();
     // Never sweep the note the user is looking at, even when it is stale.
     const skip = active && this.isVaultFile(active) ? [active.path] : [];
-    const candidates = this.archiveManager.collectStaleFiles(
-      loaded.filter((file): file is TFile => this.isVaultFile(file)),
-      skip,
-    );
+    const candidates = this.archiveManager.collectStaleFiles(this.staleScanFiles(), skip);
     if (!candidates.length) {
       new Notice("No stale files to archive.");
       return;
@@ -475,12 +487,9 @@ export default class IntegratedArchivePlugin extends Plugin {
   }
 
   private pickableRestoreFolders(): string[] {
-    const vault = this.app.vault as unknown as { getAllLoadedFiles?: () => TAbstractFile[] };
-    const loaded = typeof vault.getAllLoadedFiles === "function" ? vault.getAllLoadedFiles() : [];
     const folders = new Set<string>();
     const isArchived = this.archiveManager.createArchiveLookup();
-    for (const entry of loaded) {
-      if (!(entry instanceof TFolder)) continue;
+    for (const entry of this.app.vault.getAllFolders()) {
       if (!entry.path) continue;
       if (this.archiveManager.isExcludedPath(entry.path)) continue;
       if (isArchived(entry.path)) continue;
