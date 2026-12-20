@@ -114,6 +114,24 @@ export class ArchiveManager<File extends ArchiveFile> {
       || this.getHistory().some((record) => record.archivedPath === path);
   }
 
+  // Use only within one synchronous scan. Settings and history can change between scans.
+  createArchiveLookup() {
+    let roots: string[] | undefined;
+    let archivedPaths: Set<string> | undefined;
+    let history: ArchiveRecord[] | undefined;
+    return (path: string) => {
+      roots ??= this.archiveRoots();
+      if (roots.some((root) => isPathInFolder(path, root))) return true;
+      // Folder eligibility often stops after the first file.
+      if (!history) {
+        history = this.host.getArchiveHistory();
+        return history.some((record) => record.archivedPath === path);
+      }
+      archivedPaths ??= new Set(history.map((record) => record.archivedPath));
+      return archivedPaths.has(path);
+    };
+  }
+
   isExcludedPath(path: string): boolean {
     const raw = this.getSettings().excludedPaths;
     let parsed = this.excludedCache?.raw === raw ? this.excludedCache.parsed : null;
@@ -625,19 +643,11 @@ export class ArchiveManager<File extends ArchiveFile> {
     const scope = parsePathList(this.getSettings().staleFolders);
     const skipped = new Set(skipPaths);
     const cutoff = this.host.now() - Math.max(1, Math.floor(this.getSettings().staleDays)) * STALE_DAY_MS;
-    let roots: string[] | undefined;
-    let archivedPaths: Set<string> | undefined;
+    const isArchived = this.createArchiveLookup();
     return files
       .filter((file) => {
         if (skipped.has(file.path)) return false;
-        if (files.length === 1) {
-          if (this.isArchivedPath(file.path)) return false;
-        } else {
-          roots ??= this.archiveRoots();
-          if (roots.some((root) => isPathInFolder(file.path, root))) return false;
-          archivedPaths ??= new Set(this.host.getArchiveHistory().map((record) => record.archivedPath));
-          if (archivedPaths.has(file.path)) return false;
-        }
+        if (isArchived(file.path)) return false;
         if (this.isExcludedPath(file.path)) return false;
         if (scope.length > 0 && !scope.some((folder) => isPathInFolder(file.path, folder))) return false;
         return file.stat.mtime <= cutoff;
