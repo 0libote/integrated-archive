@@ -30,7 +30,7 @@ export interface ArchiveHost<File extends ArchiveFile> {
   getArchiveHistory(): ArchiveRecord[];
   getEntryKind(path: string): VaultEntryKind | null;
   getFile(path: string): File | null;
-  getFolderChildren(path: string): string[] | null;
+  isFolderEmpty(path: string): boolean;
   getFrontmatter(file: File): Promise<Record<string, unknown> | undefined>;
   listIncomingLinks(destPath: string): string[];
   listOutgoingLinks(sourcePath: string): string[];
@@ -405,14 +405,8 @@ export class ArchiveManager<File extends ArchiveFile> {
       }
       // Never delete a protected location, even when it becomes empty.
       if (this.isExcludedPath(current)) break;
-      let children: string[] | null;
       try {
-        children = this.host.getFolderChildren(current);
-      } catch {
-        break;
-      }
-      if (children?.length !== 0) break;
-      try {
+        if (!this.host.isFolderEmpty(current)) break;
         await this.host.deleteFolder(current);
       } catch {
         break;

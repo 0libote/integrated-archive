@@ -191,10 +191,9 @@ export default class IntegratedArchivePlugin extends Plugin {
         const entry = this.app.vault.getAbstractFileByPath(path);
         return entry instanceof TFile ? entry : null;
       },
-      getFolderChildren: (path) => {
+      isFolderEmpty: (path) => {
         const entry = this.app.vault.getAbstractFileByPath(path);
-        if (!(entry instanceof TFolder)) return null;
-        return entry.children.map((child) => child.path);
+        return entry instanceof TFolder && entry.children.length === 0;
       },
       getFrontmatter: (file) => Promise.resolve(this.app.metadataCache.getFileCache(file)?.frontmatter),
       listIncomingLinks: (destPath) => this.collectIncomingLinks(destPath),
