@@ -32,7 +32,7 @@ export interface ArchiveHost<File extends ArchiveFile> {
   getFile(path: string): File | null;
   isFolderEmpty(path: string): boolean;
   getFrontmatter(file: File): Promise<Record<string, unknown> | undefined>;
-  listIncomingLinks(destPath: string): string[];
+  listIncomingLinks(paths: Set<string>): Map<string, Set<string>>;
   listOutgoingLinks(sourcePath: string): string[];
   normalizePath(path: string): string;
   now(): number;
@@ -215,18 +215,52 @@ export class ArchiveManager<File extends ArchiveFile> {
       .map((record) => record.archivedPath);
   }
 
-  async collectAttachments(file: File, incomingCache?: Map<string, string[]>): Promise<AttachmentPlan<File>> {
-    const attachments: File[] = [];
-    const sharedSkipped: string[] = [];
-    const settings = this.getSettings();
-    if (!settings.archiveAttachments) return { attachments, sharedSkipped };
-    if (file.extension !== "md") return { attachments, sharedSkipped };
+  collectAttachments(file: File): AttachmentPlan<File> {
+    const plan = this.attachmentCandidates(file);
+    if (plan.attachments.length && !this.getSettings().includeSharedAttachments) {
+      this.filterSharedAttachments([file], [plan]);
+    }
+    return plan;
+  }
 
+  collectAttachmentPlans(files: File[]) {
+    const plans = files.map((file) => this.attachmentCandidates(file));
+    if (!this.getSettings().includeSharedAttachments) this.filterSharedAttachments(files, plans);
+    return plans;
+  }
+
+  private filterSharedAttachments(files: File[], plans: AttachmentPlan<File>[]) {
+    const paths = new Set<string>();
+    for (const plan of plans) {
+      for (const attachment of plan.attachments) paths.add(attachment.path);
+    }
+    if (!paths.size) return;
+    let incoming: Map<string, Set<string>>;
+    try {
+      incoming = this.host.listIncomingLinks(paths);
+    } catch {
+      incoming = new Map();
+    }
+    for (const [index, plan] of plans.entries()) {
+      const source = files[index]!.path;
+      plan.attachments = plan.attachments.filter(({ path }) => {
+        const referrers = incoming.get(path);
+        // An incomplete index cannot establish exclusive ownership.
+        if (referrers && !this.isSharedAttachment(referrers, source)) return true;
+        plan.sharedSkipped.push(path);
+        return false;
+      });
+    }
+  }
+
+  private attachmentCandidates(file: File): AttachmentPlan<File> {
+    const plan: AttachmentPlan<File> = { attachments: [], sharedSkipped: [] };
+    if (!this.getSettings().archiveAttachments || file.extension !== "md") return plan;
     let outgoing: string[];
     try {
       outgoing = this.host.listOutgoingLinks(file.path);
     } catch {
-      return { attachments, sharedSkipped };
+      return plan;
     }
     const seen = new Set<string>([file.path]);
     for (const destination of outgoing) {
@@ -238,29 +272,12 @@ export class ArchiveManager<File extends ArchiveFile> {
       if (candidate.extension === "md" || candidate.extension === "canvas") continue;
       if (this.isArchivedPath(candidate.path)) continue;
       if (this.isExcludedPath(candidate.path)) continue;
-      if (!settings.includeSharedAttachments && this.isSharedAttachment(candidate.path, file.path, incomingCache)) {
-        sharedSkipped.push(candidate.path);
-        continue;
-      }
-      attachments.push(candidate);
+      plan.attachments.push(candidate);
     }
-    return { attachments, sharedSkipped };
+    return plan;
   }
 
-  private isSharedAttachment(destination: string, sourcePath: string, incomingCache?: Map<string, string[]>): boolean {
-    let referrers: string[];
-    try {
-      const cached = incomingCache?.get(destination);
-      if (cached) {
-        referrers = cached;
-      } else {
-        referrers = this.host.listIncomingLinks(destination);
-        incomingCache?.set(destination, referrers);
-      }
-    } catch {
-      // Without a link index we cannot prove exclusivity, so keep the file.
-      return true;
-    }
+  private isSharedAttachment(referrers: Set<string>, sourcePath: string): boolean {
     for (const referrer of referrers) {
       if (referrer === sourcePath) continue;
       if (this.isArchivedPath(referrer)) continue;
@@ -323,7 +340,7 @@ export class ArchiveManager<File extends ArchiveFile> {
   }
 
   private async archiveGroupNow(file: File): Promise<ArchiveGroupResult> {
-    const plan = await this.collectAttachments(file);
+    const plan = this.collectAttachments(file);
     if (!plan.attachments.length) {
       return {
         attachments: [],

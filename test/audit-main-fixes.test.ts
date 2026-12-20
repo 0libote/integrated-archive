@@ -412,3 +412,43 @@ test("stale archive skips files opened or edited during confirmation", async () 
   expect(edited.path).toBe("edited.md");
   expect(stale.path).toBe("Archive/stale.md");
 });
+
+test("a failed link scan keeps only targets already matched in that file and retries on the next plan", async () => {
+  const fixture = makeApp();
+  fixture.app.loadedData = { archiveAttachments: true };
+  const first = new MockFile("first.md");
+  const second = new MockFile("second.md");
+  const indexed = new MockFile("indexed.png");
+  const embedded = new MockFile("embedded.png");
+  const unknown = new MockFile("unknown.png");
+  for (const file of [first, second, indexed, embedded, unknown]) fixture.entries.set(file.path, file);
+  const cache = fixture.app.metadataCache;
+  cache.resolvedLinks = { [first.path]: { [indexed.path]: 1 }, [second.path]: { [unknown.path]: 1 } };
+  let scans = 0;
+  const markdown = fixture.app.vault.getMarkdownFiles;
+  fixture.app.vault.getMarkdownFiles = () => {
+    scans++;
+    return markdown();
+  };
+  let fail = true;
+  cache.getFileCache = (file) => ({
+    frontmatter: {},
+    embeds: file === first ? [{ link: embedded.path }, { link: "broken" }] : [],
+  });
+  let brokenReads = 0;
+  cache.getFirstLinkpathDest = (link) => {
+    if (link === "broken" && fail && ++brokenReads === 2) throw new Error("unavailable");
+    return link === embedded.path ? embedded : null;
+  };
+  plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
+  await plugin.onload();
+  const planner = plugin as unknown as {
+    expandWithAttachments(files: MockFile[]): { items: MockFile[]; sharedSkipped: number };
+  };
+  const plan = planner.expandWithAttachments([first, second]);
+  expect(scans).toBe(1);
+  expect(plan.items).toEqual([first, second, indexed, embedded]);
+  expect(plan.sharedSkipped).toBe(1);
+  fail = false;
+  expect(planner.expandWithAttachments([first, second]).items).toEqual([first, second, indexed, embedded, unknown]);
+});

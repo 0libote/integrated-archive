@@ -14,7 +14,7 @@ import {
   moment,
   normalizePath,
 } from "obsidian";
-import { ArchiveManager, type ArchiveGroupResult, type ArchiveHost, type AttachmentPlan, type RestoreGroupResult } from "./archive";
+import { ArchiveManager, type ArchiveGroupResult, type ArchiveHost, type RestoreGroupResult } from "./archive";
 import { runBatch } from "./batch";
 import { installDeletionInterceptor, type DeleteChoice } from "./delete";
 import {
@@ -196,7 +196,7 @@ export default class IntegratedArchivePlugin extends Plugin {
         return entry instanceof TFolder && entry.children.length === 0;
       },
       getFrontmatter: (file) => Promise.resolve(this.app.metadataCache.getFileCache(file)?.frontmatter),
-      listIncomingLinks: (destPath) => this.collectIncomingLinks(destPath),
+      listIncomingLinks: (paths) => this.collectIncomingLinks(paths),
       listOutgoingLinks: (sourcePath) => this.collectOutgoingLinks(sourcePath),
       normalizePath,
       now: Date.now,
@@ -391,7 +391,7 @@ export default class IntegratedArchivePlugin extends Plugin {
     }
     try {
       if (this.settings.archiveAttachments && file.extension === "md") {
-        const plan = await this.archiveManager.collectAttachments(file);
+        const plan = this.archiveManager.collectAttachments(file);
         if (needsBulkConfirm(1 + plan.attachments.length)) {
           await this.waitForLayoutReady();
           const noun = plan.attachments.length === 0 ? "file" : "files";
@@ -515,7 +515,7 @@ export default class IntegratedArchivePlugin extends Plugin {
   private async archiveMany(files: TFile[], stillEligible?: (file: TFile) => boolean): Promise<void> {
     const eligible = files.filter((file) => this.isVaultFile(file) && (stillEligible?.(file) ?? true));
     if (!eligible.length) return;
-    const expanded = await this.expandWithAttachments(eligible);
+    const expanded = this.expandWithAttachments(eligible);
     if (needsBulkConfirm(expanded.items.length)) {
       await this.waitForLayoutReady();
       const noun = expanded.items.length === 1 ? "file" : "files";
@@ -540,26 +540,15 @@ export default class IntegratedArchivePlugin extends Plugin {
     new Notice(message);
   }
 
-  /**
-   * Expand a file list with exclusively-used attachments so batch archiving
-   * moves each note together with its attachments. Attachments share their
-   * note's group id so restoring the note brings them back. One shared cache
-   * is reused so N notes do not rescan the vault N times per image.
-   */
-  private async expandWithAttachments(files: TFile[]): Promise<{ groups: Map<string, string>; items: TFile[]; sharedSkipped: number }> {
+  private expandWithAttachments(files: TFile[]) {
     const items = [...files];
     const groups = new Map<string, string>();
     const multiplyClaimed = new Set<string>();
     const seen = new Set(files.map((file) => file.path));
     const sharedSkipped = new Set<string>();
-    const incomingCache = new Map<string, string[]>();
-    for (const file of files) {
-      let plan: AttachmentPlan<TFile>;
-      try {
-        plan = await this.archiveManager.collectAttachments(file, incomingCache);
-      } catch {
-        continue;
-      }
+    const plans = this.archiveManager.collectAttachmentPlans(files);
+    for (const [index, plan] of plans.entries()) {
+      const file = files[index]!;
       for (const path of plan.sharedSkipped) sharedSkipped.add(path);
       if (!plan.attachments.length) continue;
       const groupId = this.archiveManager.makeGroupId(file.path);
@@ -667,28 +656,68 @@ export default class IntegratedArchivePlugin extends Plugin {
     return [...seen];
   }
 
-  private collectIncomingLinks(destPath: string): string[] {
-    const referrers: string[] = [];
-    const seenReferrers = new Set<string>();
-    const resolved = this.app.metadataCache.resolvedLinks ?? {};
-    for (const [source, destinations] of Object.entries(resolved)) {
-      if (destinations && Object.prototype.hasOwnProperty.call(destinations, destPath)) {
-        referrers.push(source);
-        seenReferrers.add(source);
-      }
+  private collectSingleIncomingLink(path: string) {
+    const sources = new Set<string>();
+    const metadata = this.app.metadataCache;
+    const resolved = metadata.resolvedLinks ?? {};
+    for (const source of Object.keys(resolved)) {
+      const destinations = resolved[source];
+      if (destinations && Object.prototype.hasOwnProperty.call(destinations, path)) sources.add(source);
     }
-    // The resolved index can lag behind per-file caches after edits.
     for (const file of this.app.vault.getMarkdownFiles()) {
-      if (seenReferrers.has(file.path)) continue;
-      const cache = this.app.metadataCache.getFileCache(file);
+      if (sources.has(file.path)) continue;
+      const cache = metadata.getFileCache(file);
       if (!cache) throw new Error("Link cache is not ready.");
-      const refs = [...(cache.links ?? []), ...(cache.embeds ?? [])];
-      if (refs.some((ref) => this.app.metadataCache.getFirstLinkpathDest(getLinkpath(ref.link), file.path)?.path === destPath)) {
-        referrers.push(file.path);
-        seenReferrers.add(file.path);
+      const matches = (ref: { link: string }) => metadata.getFirstLinkpathDest(getLinkpath(ref.link), file.path)?.path === path;
+      if (cache.links?.some(matches) || cache.embeds?.some(matches)) sources.add(file.path);
+    }
+    return sources;
+  }
+
+  private collectIncomingLinks(paths: Set<string>) {
+    if (paths.size === 1) {
+      const [path] = paths;
+      return new Map([[path!, this.collectSingleIncomingLink(path!)]]);
+    }
+    const incoming = new Map<string, Set<string>>();
+    for (const path of paths) incoming.set(path, new Set());
+    const metadata = this.app.metadataCache;
+    const resolved = metadata.resolvedLinks ?? {};
+    for (const source of Object.keys(resolved)) {
+      const destinations = resolved[source];
+      if (!destinations) continue;
+      for (const path of Object.keys(destinations)) incoming.get(path)?.add(source);
+    }
+
+    const allKnown = (source: string) => {
+      for (const sources of incoming.values()) {
+        if (!sources.has(source)) return false;
+      }
+      return true;
+    };
+    // Per-file caches can be newer than the resolved index.
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      if (!incoming.size) break;
+      if (allKnown(file.path)) continue;
+      try {
+        const cache = metadata.getFileCache(file);
+        if (!cache) throw new Error("Link cache is not ready.");
+        for (const ref of [...(cache.links ?? []), ...(cache.embeds ?? [])]) {
+          const destination = metadata.getFirstLinkpathDest(getLinkpath(ref.link), file.path);
+          if (!destination) continue;
+          const sources = incoming.get(destination.path);
+          if (!sources) continue;
+          sources.add(file.path);
+          if (allKnown(file.path)) break;
+        }
+      } catch {
+        // A single-target scan would already have stopped at its first match.
+        for (const [path, sources] of incoming) {
+          if (!sources.has(file.path)) incoming.delete(path);
+        }
       }
     }
-    return referrers;
+    return incoming;
   }
 
   private activeFolder(): TFolder | null {

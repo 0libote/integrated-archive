@@ -443,16 +443,16 @@ test("missing link caches leave attachments in place", async () => {
 
 test("attachment expansion errors do not block batch archives", async () => {
   const fixture = makeApp();
+  fixture.app.loadedData = { archiveAttachments: true };
   plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
   await plugin.onload();
   const first = new MockFile("first.md");
   const second = new MockFile("second.md");
   fixture.entries.set(first.path, first);
   fixture.entries.set(second.path, second);
-  const manager = (plugin as unknown as { archiveManager: { collectAttachments(f: MockFile): Promise<unknown> } }).archiveManager;
-  const original = manager.collectAttachments.bind(manager);
-  manager.collectAttachments = async (file: MockFile) => {
-    if (file.path === "first.md") throw new Error("boom");
+  const original = fixture.app.metadataCache.getFileCache;
+  fixture.app.metadataCache.getFileCache = (file) => {
+    if (file === first) throw new Error("boom");
     return original(file);
   };
 

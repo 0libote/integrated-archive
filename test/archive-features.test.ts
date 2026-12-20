@@ -66,7 +66,7 @@ function makeFixture(overrides: Partial<ArchiveSettings> = {}, now = 100 * DAY_M
     async getFrontmatter(file) {
       return file.frontmatter;
     },
-    listIncomingLinks: () => [],
+    listIncomingLinks: () => new Map(),
     listOutgoingLinks: () => [],
     normalizePath(path) {
       return path.replace(/^\/+|\/+$/g, "").replace(/\/{2,}/g, "/");
