@@ -614,10 +614,19 @@ export class ArchiveManager<File extends ArchiveFile> {
     const scope = parsePathList(this.getSettings().staleFolders);
     const skipped = new Set(skipPaths);
     const cutoff = this.host.now() - Math.max(1, Math.floor(this.getSettings().staleDays)) * STALE_DAY_MS;
+    let roots: string[] | undefined;
+    let archivedPaths: Set<string> | undefined;
     return files
       .filter((file) => {
         if (skipped.has(file.path)) return false;
-        if (this.isArchivedPath(file.path)) return false;
+        if (files.length === 1) {
+          if (this.isArchivedPath(file.path)) return false;
+        } else {
+          roots ??= this.archiveRoots();
+          if (roots.some((root) => isPathInFolder(file.path, root))) return false;
+          archivedPaths ??= new Set(this.host.getArchiveHistory().map((record) => record.archivedPath));
+          if (archivedPaths.has(file.path)) return false;
+        }
         if (this.isExcludedPath(file.path)) return false;
         if (scope.length > 0 && !scope.some((folder) => isPathInFolder(file.path, folder))) return false;
         return file.stat.mtime <= cutoff;
