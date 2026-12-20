@@ -234,7 +234,17 @@ export class ArchiveManager<File extends ArchiveFile> {
   }
 
   collectAttachments(file: File): AttachmentPlan<File> {
+    return this.resolveAttachments(file, this.attachmentCandidates(file));
+  }
+
+  archiveConfirmationCount(file: File, threshold: number) {
     const plan = this.attachmentCandidates(file);
+    if (1 + plan.attachments.length <= threshold) return null;
+    const count = 1 + this.resolveAttachments(file, plan).attachments.length;
+    return count > threshold ? count : null;
+  }
+
+  private resolveAttachments(file: File, plan: AttachmentPlan<File>) {
     if (plan.attachments.length && !this.getSettings().includeSharedAttachments) {
       this.filterSharedAttachments([file], [plan]);
     }

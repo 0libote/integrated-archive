@@ -397,14 +397,13 @@ export default class IntegratedArchivePlugin extends Plugin {
     }
     try {
       if (this.settings.archiveAttachments && file.extension === "md") {
-        const plan = this.archiveManager.collectAttachments(file);
-        if (needsBulkConfirm(1 + plan.attachments.length)) {
+        const count = this.archiveManager.archiveConfirmationCount(file, BULK_CONFIRM_THRESHOLD);
+        if (count !== null) {
           await this.waitForLayoutReady();
-          const noun = plan.attachments.length === 0 ? "file" : "files";
           const confirmed = await new ConfirmBulkModal(
             this.app,
-            `Archive ${1 + plan.attachments.length} ${noun}?`,
-            `This will archive ${1 + plan.attachments.length} ${noun} together. Continue?`,
+            `Archive ${count} files?`,
+            `This will archive ${count} files together. Continue?`,
           ).choose();
           if (!confirmed) return false;
         }
