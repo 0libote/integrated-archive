@@ -806,6 +806,30 @@ test("archives and restores linked attachments together", async () => {
   expect(plugin.settings.archiveHistory).toEqual([]);
 });
 
+test("checks sharing once at execution when the note and attachments fit without confirmation", async () => {
+  const { app, entries } = makeApp();
+  app.loadedData = { archiveAttachments: true };
+  const note = new MockFile("note.md");
+  const other = new MockFile("other.md");
+  const images = Array.from({ length: BULK_CONFIRM_THRESHOLD - 1 }, (_, i) => new MockFile(`${i}.png`));
+  for (const file of [note, other, ...images]) entries.set(file.path, file);
+  app.metadataCache.resolvedLinks[note.path] = Object.fromEntries(images.map((image) => [image.path, 1]));
+  plugin = new IntegratedArchivePlugin(app as unknown as App, {} as PluginManifest);
+  await plugin.onload();
+
+  let scans = 0;
+  app.vault.getMarkdownFiles = () => {
+    scans++;
+    return [note, other];
+  };
+  const result = plugin.archive(note as never);
+  app.metadataCache.resolvedLinks[other.path] = { "0.png": 1 };
+  expect(await result).toBe(true);
+  expect(scans).toBe(1);
+  expect(entries.has("0.png")).toBe(true);
+  expect(plugin.settings.archiveHistory).toHaveLength(BULK_CONFIRM_THRESHOLD - 1);
+});
+
 test("leaves shared attachments in place when archiving", async () => {
   const fixture = makeApp();
   fixture.app.loadedData = { archiveAttachments: true };
