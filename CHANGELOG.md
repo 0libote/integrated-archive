@@ -2,6 +2,12 @@
 
 All notable changes to Integrated Archive are documented here.
 
+## 0.8.1 — 2026-12-25
+
+### Changed
+
+- On phones, long-press a single file in Files to access Archive in the same quick-action group as Delete. With “Ask every time” enabled, Delete still offers Archive, Delete, and Cancel for vault files outside the archive.
+
 ## 0.8.0 — 2026-12-25
 
 ### Added
