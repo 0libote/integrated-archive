@@ -165,7 +165,7 @@ class MockFuzzySuggestModal {
 }
 
 mock.module("obsidian", () => ({
-  Platform: { isMobile: false },
+  Platform: { isMobile: false, isPhone: false },
   App: class {},
   Modal: MockModal,
   FuzzySuggestModal: MockFuzzySuggestModal,
@@ -322,6 +322,7 @@ beforeEach(() => {
 
 afterEach(() => {
   Platform.isMobile = false;
+  Platform.isPhone = false;
   if (plugin) {
     for (const cleanup of (plugin as unknown as MockPlugin).cleanups.reverse()) cleanup();
     plugin = undefined;
@@ -411,6 +412,38 @@ test("redirects direct trashFile calls to the archive in archive mode", async ()
 
   expect(file.path).toBe("Archive/note.md");
   expect(fixture.trashed).toEqual([]);
+});
+
+test("Archive joins Delete in the phone file explorer quick actions only", async () => {
+  const fixture = makeApp();
+  plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
+  Platform.isMobile = true;
+  Platform.isPhone = true;
+  await plugin.onload();
+
+  const sections = (source: string, path = "note.md") => {
+    const titles: string[] = [];
+    const items: MenuItem[] = [];
+    const menu = { addItem(callback: (item: MenuItem) => void) {
+      const item = new MenuItem(titles);
+      callback(item);
+      items.push(item);
+    } };
+    fixture.events.get("workspace:file-menu")?.(menu, new MockFile(path), source);
+    return items.map((item, index) => [titles[index], item.section]);
+  };
+
+  const explorer = "file-explorer-context-menu";
+  expect(sections(explorer)).toEqual([["Archive", "quick"]]);
+  expect(sections("more-options")).toEqual([["Archive", undefined]]);
+  expect(sections(explorer, "Archive/note.md")).toEqual([
+    ["Restore from archive", undefined],
+    ["Restore to…", undefined],
+  ]);
+  Platform.isPhone = false;
+  expect(sections(explorer)).toEqual([["Archive", undefined]]);
+  Platform.isMobile = false;
+  expect(sections(explorer)).toEqual([["Archive", "danger"]]);
 });
 
 test("mobile editor actions follow the editor file and respect menu settings", async () => {
@@ -578,6 +611,30 @@ test("hides archive actions for protected paths", async () => {
   const command = (plugin as unknown as MockPlugin).commands.find((item) => item.id === "archive-current-file");
   const check = command?.checkCallback as ((checking: boolean) => boolean) | undefined;
   expect(check?.(true)).toBe(false);
+});
+
+test("phone Delete still asks by default alongside the Archive quick action", async () => {
+  Platform.isMobile = true;
+  Platform.isPhone = true;
+  const fixture = makeApp();
+  const file = new MockFile("note.md");
+  fixture.setActive(file);
+  plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
+  await plugin.onload();
+
+  const titles: string[] = [];
+  const menu = { addItem: (callback: (item: MenuItem) => void) => callback(new MenuItem(titles)) };
+  fixture.events.get("workspace:file-menu")?.(menu, file, "file-explorer-context-menu");
+  expect(titles).toEqual(["Archive"]);
+
+  const result = fixture.app.fileManager.promptForDeletion(file);
+  await Promise.resolve();
+  expect(modalButtons.map((button) => button.text)).toEqual(["Cancel", "Delete", "Archive"]);
+  expect(fixture.trashed).toEqual([]);
+  clickModalButton("Cancel");
+  expect(await result).toBe(false);
+  expect(file.path).toBe("note.md");
+  expect(fixture.trashed).toEqual([]);
 });
 
 test("asks before deleting and archives when chosen", async () => {
@@ -773,7 +830,8 @@ class MenuItem {
   click?: () => void;
   onClick(callback: () => void) { this.click = callback; return this; }
   setIcon() { return this; }
-  setSection() { return this; }
+  section?: string;
+  setSection(section: string) { this.section = section; return this; }
   setTitle(title: string) {
     this.titles.push(title);
     return this;

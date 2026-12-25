@@ -103,9 +103,9 @@ export function isExternalFile(file: TFile): boolean {
   return typeof (file as { getRealPath?: unknown }).getRealPath === "function";
 }
 
-function addMenuAction(menu: Menu, section: "danger" | "action", configure: (item: MenuItem) => void) {
+function addMenuAction(menu: Menu, section: "danger" | "action" | "quick", configure: (item: MenuItem) => void) {
   menu.addItem((item) => {
-    if (!Platform.isMobile) item.setSection(section);
+    if (section === "quick" || !Platform.isMobile) item.setSection(section);
     configure(item);
   });
 }
@@ -321,7 +321,7 @@ export default class IntegratedArchivePlugin extends Plugin {
       this.register(() => window.clearInterval(timer));
     }
 
-    const addArchiveActions = (menu: Menu, file: TAbstractFile) => {
+    const addArchiveActions = (menu: Menu, file: TAbstractFile, source?: string) => {
       if (!this.settings.showArchiveMenu) return;
       if (file instanceof TFolder) {
         if (this.archiveManager.isArchivedPath(file.path)) return;
@@ -344,7 +344,8 @@ export default class IntegratedArchivePlugin extends Plugin {
           .setIcon("undo-2")
           .onClick(() => void this.restoreTo(file)));
       } else if (!this.archiveManager.isExcludedPath(file.path)) {
-        addMenuAction(menu, "danger", (item) => item
+        const quick = Platform.isPhone && source === "file-explorer-context-menu";
+        addMenuAction(menu, quick ? "quick" : "danger", (item) => item
           .setTitle("Archive")
           .setIcon("archive")
           .onClick(() => void this.archive(file)));

@@ -29,6 +29,8 @@ Integrated Archive moves files out of active work without treating them as dispo
 
 ## Use
 
+**On phones**, press and hold a file in **Files** to find **Archive** alongside **Delete** in the quick actions. With **Settings → Integrated Archive → When deleting** set to **Ask every time** (the default), tapping **Delete** on a vault file outside the archive opens **Archive / Delete / Cancel**. Folders and already archived files follow Obsidian’s normal delete flow.
+
 **On mobile**, open a note and search **Commands** for **Integrated Archive**. Choose **Archive current file** for an active note, or **Restore current file from archive** or **Restore current file to…** for an archived note. To keep an action handy, add it under **Settings → Interface → Editor commands**. The mobile editor context menu also offers archive and restore actions when **Show archive in file menus** is enabled.
 
 Right-click a file and select **Archive**, or run **Integrated Archive: Archive current file** from the command palette. Right-click a folder and select **Archive**, or run **Integrated Archive: Archive all files in current folder**, to archive every eligible file inside it. Configure the folder, per-folder destinations (`Projects => Archive/Projects`, one rule per line, longest match wins), delete prompt, tag, property names, folder structure, empty-folder cleanup, and date format under **Settings → Integrated Archive**.
