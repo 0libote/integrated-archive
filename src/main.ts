@@ -1,8 +1,11 @@
 import {
   App,
   FuzzySuggestModal,
+  type Menu,
+  type MenuItem,
   Modal,
   Notice,
+  Platform,
   Plugin,
   PluginSettingTab,
   Setting,
@@ -98,6 +101,13 @@ export function isExternalFile(file: TFile): boolean {
   // Duck-type the capability instead of importing the class so this keeps
   // working on older app versions where the export does not exist.
   return typeof (file as { getRealPath?: unknown }).getRealPath === "function";
+}
+
+function addMenuAction(menu: Menu, section: "danger" | "action", configure: (item: MenuItem) => void) {
+  menu.addItem((item) => {
+    if (!Platform.isMobile) item.setSection(section);
+    configure(item);
+  });
 }
 
 class ConfirmBulkModal extends ChoiceModal<boolean> {
@@ -214,6 +224,7 @@ export default class IntegratedArchivePlugin extends Plugin {
 
     this.addCommand({
       id: "archive-current-file",
+      icon: "archive",
       name: "Archive current file",
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
@@ -225,6 +236,7 @@ export default class IntegratedArchivePlugin extends Plugin {
 
     this.addCommand({
       id: "restore-current-file",
+      icon: "undo-2",
       name: "Restore current file from archive",
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
@@ -235,7 +247,20 @@ export default class IntegratedArchivePlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "restore-current-file-to",
+      icon: "folder-input",
+      name: "Restore current file to…",
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file || !this.isVaultFile(file) || !this.isArchived(file)) return false;
+        if (!checking) void this.restoreTo(file);
+        return true;
+      },
+    });
+
+    this.addCommand({
       id: "undo-last-archive",
+      icon: "history",
       name: "Undo last file archive",
       checkCallback: (checking) => {
         if (!this.archiveManager.canUndo()) return false;
@@ -246,6 +271,7 @@ export default class IntegratedArchivePlugin extends Plugin {
 
     this.addCommand({
       id: "archive-current-folder",
+      icon: "folder-archive",
       name: "Archive all files in current folder",
       checkCallback: (checking) => {
         const folder = this.activeFolder();
@@ -262,6 +288,7 @@ export default class IntegratedArchivePlugin extends Plugin {
 
     this.addCommand({
       id: "archive-stale-files",
+      icon: "archive",
       name: "Archive stale files",
       checkCallback: (checking) => {
         // Enabled state only: scanning every Markdown file on each palette
@@ -294,39 +321,41 @@ export default class IntegratedArchivePlugin extends Plugin {
       this.register(() => window.clearInterval(timer));
     }
 
-    this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
+    const addArchiveActions = (menu: Menu, file: TAbstractFile) => {
       if (!this.settings.showArchiveMenu) return;
       if (file instanceof TFolder) {
         if (this.archiveManager.isArchivedPath(file.path)) return;
         const files = this.collectArchivableFiles(file);
         if (!files.length) return;
-        menu.addItem((item) => item
+        addMenuAction(menu, "danger", (item) => item
           .setTitle(`Archive ${files.length} ${files.length === 1 ? "file" : "files"}`)
           .setIcon("archive")
-          .setSection("danger")
           .onClick(() => void this.archiveMany(files)));
         return;
       }
       if (!this.isVaultFile(file)) return;
       if (this.isArchived(file)) {
-        menu.addItem((item) => item
+        addMenuAction(menu, "action", (item) => item
           .setTitle("Restore from archive")
           .setIcon("undo-2")
-          .setSection("action")
           .onClick(() => void this.restore(file)));
-        menu.addItem((item) => item
+        addMenuAction(menu, "action", (item) => item
           .setTitle("Restore to…")
           .setIcon("undo-2")
-          .setSection("action")
           .onClick(() => void this.restoreTo(file)));
       } else if (!this.archiveManager.isExcludedPath(file.path)) {
-        menu.addItem((item) => item
+        addMenuAction(menu, "danger", (item) => item
           .setTitle("Archive")
           .setIcon("archive")
-          .setSection("danger")
           .onClick(() => void this.archive(file)));
       }
-    }));
+    };
+    this.registerEvent(this.app.workspace.on("file-menu", addArchiveActions));
+    if (Platform.isMobile) {
+      this.registerEvent(this.app.workspace.on("editor-menu", (menu, _editor, info) => {
+        if (info.file) addArchiveActions(menu, info.file);
+      }));
+    }
 
     this.registerEvent(this.app.workspace.on("files-menu", (menu, files) => {
       if (!this.settings.showArchiveMenu) return;
@@ -339,17 +368,15 @@ export default class IntegratedArchivePlugin extends Plugin {
         else if (!this.archiveManager.isExcludedPath(file.path)) activeFiles.push(file);
       }
       if (activeFiles.length) {
-        menu.addItem((item) => item
+        addMenuAction(menu, "danger", (item) => item
           .setTitle(`Archive ${activeFiles.length} ${activeFiles.length === 1 ? "file" : "files"}`)
           .setIcon("archive")
-          .setSection("danger")
           .onClick(() => void this.archiveMany(activeFiles)));
       }
       if (archivedFiles.length) {
-        menu.addItem((item) => item
+        addMenuAction(menu, "action", (item) => item
           .setTitle(`Restore ${archivedFiles.length} ${archivedFiles.length === 1 ? "file" : "files"}`)
           .setIcon("undo-2")
-          .setSection("action")
           .onClick(() => void this.restoreMany(archivedFiles)));
       }
     }));
@@ -905,7 +932,7 @@ class ArchiveSettingTab extends PluginSettingTab {
             desc: "Choose what happens to files outside the archive. Folders and archived files always use Obsidian’s normal delete flow.",
             control: { type: "dropdown", key: "deleteAction", options: { ask: "Ask every time", archive: "Archive automatically", delete: "Delete normally" } },
           },
-          { name: "Show archive in file menus", desc: "Add Archive directly below Delete in file context menus.", control: { type: "toggle", key: "showArchiveMenu" } },
+          { name: "Show archive in file menus", desc: "Show archive and restore actions in file menus and the mobile editor menu.", control: { type: "toggle", key: "showArchiveMenu" } },
           { name: "Show ribbon icon", desc: "Archive the current file from the ribbon. Takes effect after the plugin reloads.", control: { type: "toggle", key: "showRibbonIcon" } },
           {
             name: "Protected paths",

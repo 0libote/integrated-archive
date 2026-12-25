@@ -165,6 +165,7 @@ class MockFuzzySuggestModal {
 }
 
 mock.module("obsidian", () => ({
+  Platform: { isMobile: false },
   App: class {},
   Modal: MockModal,
   FuzzySuggestModal: MockFuzzySuggestModal,
@@ -185,6 +186,7 @@ mock.module("obsidian", () => ({
   normalizePath: (path: string) => path.replace(/^\/+|\/+$/g, "").replace(/\/{2,}/g, "/"),
 }));
 
+const { Platform } = await import("obsidian");
 const { default: IntegratedArchivePlugin, BULK_CONFIRM_THRESHOLD, isExternalFile, needsBulkConfirm } = await import("../src/main.ts");
 
 interface TestApp {
@@ -319,6 +321,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  Platform.isMobile = false;
   if (plugin) {
     for (const cleanup of (plugin as unknown as MockPlugin).cleanups.reverse()) cleanup();
     plugin = undefined;
@@ -337,11 +340,13 @@ test("loads sanitized settings and registers commands and menus", async () => {
   expect((plugin as unknown as MockPlugin).commands.map((command) => command.id)).toEqual([
     "archive-current-file",
     "restore-current-file",
+    "restore-current-file-to",
     "undo-last-archive",
     "archive-current-folder",
     "archive-stale-files",
   ]);
   expect(fixture.events.has("workspace:file-menu")).toBe(true);
+  expect(fixture.events.has("workspace:editor-menu")).toBe(false);
   expect(fixture.events.has("workspace:files-menu")).toBe(true);
   expect(fixture.events.has("vault:rename")).toBe(true);
 });
@@ -406,6 +411,58 @@ test("redirects direct trashFile calls to the archive in archive mode", async ()
 
   expect(file.path).toBe("Archive/note.md");
   expect(fixture.trashed).toEqual([]);
+});
+
+test("mobile editor actions follow the editor file and respect menu settings", async () => {
+  Platform.isMobile = true;
+  const fixture = makeApp();
+  fixture.app.loadedData = { excludedPaths: "Private" };
+  fixture.setActive(new MockFile("other.md"));
+  plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
+  await plugin.onload();
+
+  const actions = (file: MockFile | null, event = "workspace:editor-menu") => {
+    const titles: string[] = [];
+    const menu = { addItem(callback: (item: MenuItem) => void) {
+      const item = new MenuItem(titles);
+      item.setSection = () => { throw new Error("Mobile menus use default sections"); };
+      callback(item);
+    } };
+    if (event === "workspace:editor-menu") fixture.events.get(event)?.(menu, {}, { file });
+    else fixture.events.get(event)?.(menu, file);
+    return titles;
+  };
+  const note = new MockFile("note.md");
+  const archived = new MockFile("Archive/note.md");
+  for (const event of ["workspace:file-menu", "workspace:editor-menu"]) {
+    expect(actions(note, event)).toEqual(["Archive"]);
+    expect(actions(archived, event)).toEqual(["Restore from archive", "Restore to…"]);
+  }
+  expect(actions(new MockFile("Private/note.md"))).toEqual([]);
+  expect(actions(new MockExternalFile("outside.md"))).toEqual([]);
+  expect(actions(null)).toEqual([]);
+  plugin.settings.showArchiveMenu = false;
+  expect(actions(new MockFile("note.md"))).toEqual([]);
+});
+
+test("restore to command opens the picker only for archived vault files", async () => {
+  const fixture = makeApp();
+  plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
+  await plugin.onload();
+  const restoreTo = mock(async () => true);
+  plugin.restoreTo = restoreTo;
+  const command = (plugin as unknown as MockPlugin).commands.find((item) => item.id === "restore-current-file-to");
+  const check = command?.checkCallback as (checking: boolean) => boolean;
+  fixture.setActive(new MockFile("note.md"));
+  expect(check(false)).toBe(false);
+  fixture.setActive(new MockExternalFile("Archive/outside.md"));
+  expect(check(false)).toBe(false);
+  const archived = new MockFile("Archive/note.md");
+  fixture.setActive(archived);
+  expect(check(true)).toBe(true);
+  expect(restoreTo).not.toHaveBeenCalled();
+  expect(check(false)).toBe(true);
+  expect(restoreTo).toHaveBeenCalledWith(archived);
 });
 
 test("adds the correct single-file and multi-file menu actions", async () => {

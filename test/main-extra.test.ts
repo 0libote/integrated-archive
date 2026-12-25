@@ -150,6 +150,7 @@ class MockFuzzySuggestModal {
 }
 
 mock.module("obsidian", () => ({
+  Platform: { isMobile: false },
   App: class {},
   Modal: MockModal,
   FuzzySuggestModal: MockFuzzySuggestModal,
