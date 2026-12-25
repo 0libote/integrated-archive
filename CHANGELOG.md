@@ -2,6 +2,17 @@
 
 All notable changes to Integrated Archive are documented here.
 
+## 0.8.0 — 2026-12-25
+
+### Added
+
+- Archive and restore notes from the mobile editor menu. Mobile file menus now use Obsidian’s default grouping.
+- Choose a destination folder with the new “Restore current file to…” command. Archive and restore commands now have toolbar icons.
+
+### Changed
+
+- Skip the preview link scan for small archives.
+
 ## 0.7.3 — 2026-12-20
 
 ### Fixed
