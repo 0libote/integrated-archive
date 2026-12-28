@@ -324,7 +324,7 @@ export default class IntegratedArchivePlugin extends Plugin {
     const addArchiveActions = (menu: Menu, file: TAbstractFile, source?: string) => {
       if (!this.settings.showArchiveMenu) return;
       if (file instanceof TFolder) {
-        if (this.archiveManager.isArchivedPath(file.path)) return;
+        if (!this.canArchiveFolder(file)) return;
         const files = this.collectArchivableFiles(file);
         if (!files.length) return;
         addMenuAction(menu, "danger", (item) => item
@@ -770,11 +770,12 @@ export default class IntegratedArchivePlugin extends Plugin {
     const file = this.app.workspace.getActiveFile();
     if (file && !this.isVaultFile(file)) return null;
     const folder = file?.parent ?? null;
-    if (!folder || this.archiveManager.isArchivedPath(folder.path)) return null;
-    // Guard the vault root: archiving "current folder" at the root would
-    // archive the entire vault. The command stays hidden there instead.
-    if (folder.path === "" || folder.path === "/" || folder.isRoot?.()) return null;
-    return folder;
+    return folder && this.canArchiveFolder(folder) ? folder : null;
+  }
+
+  private canArchiveFolder(folder: TFolder): boolean {
+    return folder.path !== "" && folder.path !== "/" && !folder.isRoot?.()
+      && !this.archiveManager.isArchivedPath(folder.path);
   }
 
   private hasArchivableFiles(folder: TFolder): boolean {

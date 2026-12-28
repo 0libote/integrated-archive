@@ -775,10 +775,9 @@ test("requires confirmation for large batches", () => {
   expect(needsBulkConfirm(1)).toBe(false);
 });
 
-test("hides the folder command at the vault root", async () => {
+test.each(["", "/", "Vault"])("hides folder actions at the vault root (%s)", async (path) => {
   const fixture = makeApp();
-  const root = new MockFolder("", "");
-  (root as unknown as { isRoot: () => boolean }).isRoot = () => true;
+  const root = Object.assign(new MockFolder(path, ""), { isRoot: () => path === "Vault" });
   const file = new MockFile("note.md");
   file.parent = root;
   root.children = [file];
@@ -786,6 +785,11 @@ test("hides the folder command at the vault root", async () => {
   fixture.setActive(file);
   plugin = new IntegratedArchivePlugin(fixture.app as unknown as App, {} as PluginManifest);
   await plugin.onload();
+
+  const titles: string[] = [];
+  const menu = { addItem: (callback: (item: MenuItem) => void) => callback(new MenuItem(titles)) };
+  fixture.events.get("workspace:file-menu")?.(menu, root, "file-explorer-context-menu");
+  expect(titles).toEqual([]);
 
   const command = (plugin as unknown as MockPlugin).commands.find((item) => item.id === "archive-current-folder");
   const check = command?.checkCallback as ((checking: boolean) => boolean) | undefined;
