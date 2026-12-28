@@ -2,6 +2,12 @@
 
 All notable changes to Integrated Archive are documented here.
 
+## 0.8.2 — 2026-12-28
+
+### Fixed
+
+- Right-clicking empty space in the file explorer no longer offers to archive the entire vault. You can still right-click a folder to archive its contents.
+
 ## 0.8.1 — 2026-12-25
 
 ### Changed
