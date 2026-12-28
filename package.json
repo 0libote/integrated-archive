@@ -9,7 +9,8 @@
   "type": "module",
   "scripts": {
     "dev": "bun esbuild.config.mjs",
-    "build": "tsc --noEmit && bun esbuild.config.mjs production",
+    "typecheck": "node node_modules/typescript7/bin/tsc --noEmit",
+    "build": "bun run typecheck && bun esbuild.config.mjs production",
     "test": "bun test",
     "test:coverage": "bun test --coverage",
     "lint": "eslint .",
@@ -26,7 +27,8 @@
     "globals": "^17.15.1",
     "jiti": "^2.7.0",
     "obsidian": "1.16.0",
-    "typescript": "^7.1.2"
+    "typescript": "^5.8.3",
+    "typescript7": "npm:typescript@^7.1.2"
   },
   "dependencies": {
     "monkey-around": "3.0.0"

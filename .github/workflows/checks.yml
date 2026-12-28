@@ -31,7 +31,7 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile --ignore-scripts
-      - run: bunx tsc --noEmit
+      - run: bun run typecheck
 
   test:
     runs-on: ubuntu-latest
